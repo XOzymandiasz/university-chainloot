@@ -36,7 +36,8 @@ public sealed class RaftNode : BackgroundService
         _allowTestControls = configuration.GetValue("Cluster:AllowTestControls", false);
         var entries = (configuration["Cluster:Peers"] ?? "").Split(',', StringSplitOptions.RemoveEmptyEntries);
         var all = entries.Select(entry => entry.Split('=', 2)).ToDictionary(parts => parts[0], parts => parts[1].TrimEnd('/'));
-        if (all.Count != 3 || !all.ContainsKey(_id)) throw new InvalidOperationException("Configuration requires exactly three nodes.");
+        if (all.Count != 3 || !all.ContainsKey(_id)) 
+            throw new InvalidOperationException("Configuration requires exactly three nodes.");
         foreach (var address in all.Values)
         {
             var uri = new Uri(address);
@@ -136,7 +137,8 @@ public sealed class RaftNode : BackgroundService
                 var index = request.PreviousIndex + i + 1;
                 if (index <= _state.Log.Count && TermAt(index) != request.Entries[i].Term)
                 {
-                    if (index <= _state.CommitIndex) return new(_state.Term, false);
+                    if (index <= _state.CommitIndex) 
+                        return new(_state.Term, false);
                     _state.Log.RemoveRange(checked((int)index - 1), _state.Log.Count - checked((int)index) + 1);
                 }
                 if (index > _state.Log.Count) _state.Log.Add(request.Entries[i]);
@@ -177,7 +179,8 @@ public sealed class RaftNode : BackgroundService
         {
             using var response = await _clients.CreateClient("cluster-peer")
                 .PostAsJsonAsync(address + path, body, cancellationToken);
-            if (!response.IsSuccessStatusCode) return default;
+            if (!response.IsSuccessStatusCode) 
+                return default;
             return await response.Content.ReadFromJsonAsync<T>(cancellationToken);
         }
         catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { return default; }
@@ -232,7 +235,8 @@ public sealed class RaftNode : BackgroundService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_role != "leader") return;
+            if (_role != "leader") 
+                return;
             peers = _peers.Keys.Where(peer => !_blocked.Contains(peer)).ToArray();
         }
         finally { _gate.Release(); }
@@ -240,7 +244,8 @@ public sealed class RaftNode : BackgroundService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_role != "leader") return;
+            if (_role != "leader") 
+                return;
             for (var index = (long)_state.Log.Count; index > _state.CommitIndex; index--)
             {
                 if (TermAt(index) != _state.Term) continue;
@@ -266,7 +271,8 @@ public sealed class RaftNode : BackgroundService
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (_role != "leader" || _blocked.Contains(peer)) return;
+            if (_role != "leader" || _blocked.Contains(peer)) 
+                return;
             var next = _next[peer];
             var previous = next - 1;
             request = new(_state.Term, _id, previous, TermAt(previous),
@@ -275,12 +281,18 @@ public sealed class RaftNode : BackgroundService
         finally { _gate.Release(); }
 
         var response = await PostPeerAsync<AppendResponse>(peer, "/cluster/internal/append", request, cancellationToken);
-        if (response is null) return;
+        if (response is null) 
+            return;
         await _gate.WaitAsync(cancellationToken);
         try
         {
-            if (response.Term > _state.Term) { await StepDownAsync(response.Term, cancellationToken); return; }
-            if (_role != "leader" || request.Term != _state.Term) return;
+            if (response.Term > _state.Term) 
+            { 
+                await StepDownAsync(response.Term, cancellationToken); 
+                return; 
+            }
+            if (_role != "leader" || request.Term != _state.Term) 
+                return;
             if (response.Success)
             {
                 _match[peer] = request.PreviousIndex + request.Entries.Count;
@@ -293,15 +305,22 @@ public sealed class RaftNode : BackgroundService
 
     private string? Validate(SignedOperation op)
     {
-        if (!OperationVerifier.Verify(op)) return "Invalid signature or operation data.";
-        if (_seen.Contains(op.OperationId)) return "This operation has already been executed.";
-        if (op.Nonce != _nonces.GetValueOrDefault(op.Sender) + 1) return "Invalid operation nonce.";
+        if (!OperationVerifier.Verify(op)) 
+            return "Invalid signature or operation data.";
+        if (_seen.Contains(op.OperationId)) 
+            return "This operation has already been executed.";
+        if (op.Nonce != _nonces.GetValueOrDefault(op.Sender) + 1) 
+            return "Invalid operation nonce.";
         if (op.Type == "issue")
             return _assets.ContainsKey(op.AssetId) ? "Asset already exists." : null;
-        if (!_assets.TryGetValue(op.AssetId, out var asset)) return "Asset does not exist.";
-        if (asset.Owner != op.Sender) return "Only the owner can perform this operation.";
-        if (asset.Status != "ACTIVE") return "Asset has already been redeemed.";
-        if (op.Type == "transfer" && op.Recipient == op.Sender) return "The recipient must be a different user.";
+        if (!_assets.TryGetValue(op.AssetId, out var asset)) 
+            return "Asset does not exist.";
+        if (asset.Owner != op.Sender) 
+            return "Only the owner can perform this operation.";
+        if (asset.Status != "ACTIVE") 
+            return "Asset has already been redeemed.";
+        if (op.Type == "transfer" && op.Recipient == op.Sender) 
+            return "The recipient must be a different user.";
         return null;
     }
 
@@ -313,8 +332,10 @@ public sealed class RaftNode : BackgroundService
         {
             if (_role != "leader")
             {
-                if (!forwarded && _leader is not null && !_blocked.Contains(_leader)) forwardTo = _leader;
-                else return new("PENDING", "No leader is available. Try again.", op.OperationId);
+                if (!forwarded && _leader is not null && !_blocked.Contains(_leader)) 
+                    forwardTo = _leader;
+                else 
+                    return new("PENDING", "No leader is available. Try again.", op.OperationId);
             }
         }
         finally { _gate.Release(); }
@@ -345,7 +366,8 @@ public sealed class RaftNode : BackgroundService
                 if (_role != "leader" || _leaderBarrier == 0 || _state.CommitIndex < _leaderBarrier)
                     return new("PENDING", "The node has not confirmed leadership yet.", op.OperationId);
                 var error = Validate(op);
-                if (error is not null) return new("REJECTED", error, op.OperationId);
+                if (error is not null) 
+                    return new("REJECTED", error, op.OperationId);
                 _state.Log.Add(new(_state.Term, op));
                 index = _state.Log.Count;
                 completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
